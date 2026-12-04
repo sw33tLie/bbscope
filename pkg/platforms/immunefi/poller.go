@@ -104,7 +104,7 @@ func (p *Poller) ListProgramHandles(ctx context.Context, opts platforms.PollOpti
 func (p *Poller) FetchProgramScope(ctx context.Context, handle string, opts platforms.PollOptions) (scope.ProgramData, error) {
 	pData := scope.ProgramData{Url: handle}
 
-	res, err := fetchWithRetry(handle)
+	res, err := fetchWithRetry(scopeURL(handle))
 	if err != nil {
 		return pData, err
 	}
@@ -153,6 +153,10 @@ func (p *Poller) FetchProgramScope(ctx context.Context, handle string, opts plat
 	pData.OutOfScope = nil
 
 	return pData, nil
+}
+
+func scopeURL(handle string) string {
+	return strings.Replace(handle, "/information/", "/scope/", 1)
 }
 
 // extractJSONArray extracts a JSON array starting at position 0 of the input string.
