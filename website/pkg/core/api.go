@@ -258,13 +258,11 @@ func apiProgramDetailHandler(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
-	// Derive isBBP and split in/out of scope
-	isBBP := false
+	// Split targets by scope. Program type is stored independently from
+	// per-target bounty eligibility so programs with no structured scope are
+	// still classified correctly.
 	var inScope, outOfScope []programDetailTarget
 	for _, t := range targets {
-		if t.IsBBP {
-			isBBP = true
-		}
 		dt := programDetailTarget{
 			Target:      t.TargetDisplay,
 			TargetRaw:   t.TargetRaw,
@@ -285,7 +283,7 @@ func apiProgramDetailHandler(w http.ResponseWriter, r *http.Request) {
 		Platform:   program.Platform,
 		Handle:     program.Handle,
 		URL:        programURL,
-		IsBBP:      isBBP,
+		IsBBP:      program.IsBBP,
 		InScope:    inScope,
 		OutOfScope: outOfScope,
 	}

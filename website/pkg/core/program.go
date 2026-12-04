@@ -95,19 +95,17 @@ func programDetailHandler(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
-	// Count in-scope and out-of-scope; derive isBBP
+	// Count in-scope and out-of-scope. Program type is stored separately from
+	// per-target bounty eligibility.
 	inScopeCount, oosCount := 0, 0
-	isBBP := false
 	for _, t := range targets {
 		if t.InScope {
 			inScopeCount++
 		} else {
 			oosCount++
 		}
-		if t.IsBBP {
-			isBBP = true
-		}
 	}
+	isBBP := program.IsBBP
 
 	// Fetch recent scope changes for this program
 	changes, err := db.ListProgramChanges(ctx, program.Platform, program.Handle, 0)

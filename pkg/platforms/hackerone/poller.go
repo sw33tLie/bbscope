@@ -19,12 +19,16 @@ import (
 // Poller adapts existing H1 code to the generic PlatformPoller interface.
 type Poller struct {
 	authB64 string
+	bbpSet  map[string]bool
 }
 
 // NewPoller builds a HackerOne poller from username and API token.
 func NewPoller(username, token string) *Poller {
 	raw := username + ":" + token
-	return &Poller{authB64: base64.StdEncoding.EncodeToString([]byte(raw))}
+	return &Poller{
+		authB64: base64.StdEncoding.EncodeToString([]byte(raw)),
+		bbpSet:  map[string]bool{},
+	}
 }
 
 func (p *Poller) Name() string { return "h1" }
@@ -38,6 +42,7 @@ func (p *Poller) Authenticate(ctx context.Context, cfg platforms.AuthConfig) err
 }
 
 func (p *Poller) ListProgramHandles(ctx context.Context, opts platforms.PollOptions) ([]string, error) {
+	p.bbpSet = map[string]bool{}
 	var handles []string
 	currentURL := "https://api.hackerone.com/v1/hackers/programs?page%5Bsize%5D=100"
 	for {
@@ -82,6 +87,7 @@ func (p *Poller) ListProgramHandles(ctx context.Context, opts platforms.PollOpti
 			}
 
 			handles = append(handles, handle)
+			p.bbpSet[handle] = offersBounties
 		}
 
 		currentURL = gjson.Get(res.BodyString, "links.next").Str
@@ -93,7 +99,7 @@ func (p *Poller) ListProgramHandles(ctx context.Context, opts platforms.PollOpti
 }
 
 func (p *Poller) FetchProgramScope(ctx context.Context, handle string, opts platforms.PollOptions) (scope.ProgramData, error) {
-	pData := scope.ProgramData{Url: "https://hackerone.com/" + handle}
+	pData := p.programData(handle)
 	currentPageURL := "https://api.hackerone.com/v1/hackers/programs/" + handle + "/structured_scopes?page%5Bnumber%5D=1&page%5Bsize%5D=100"
 	categoryStrings := scope.GetAllStringsForCategories(opts.Categories)
 
@@ -182,4 +188,12 @@ func (p *Poller) FetchProgramScope(ctx context.Context, handle string, opts plat
 		}
 	}
 	return pData, nil
+}
+
+func (p *Poller) programData(handle string) scope.ProgramData {
+	pData := scope.ProgramData{Url: "https://hackerone.com/" + handle}
+	if offersBounties, ok := p.bbpSet[handle]; ok {
+		pData.OffersBounties = &offersBounties
+	}
+	return pData
 }

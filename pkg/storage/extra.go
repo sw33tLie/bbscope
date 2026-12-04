@@ -38,13 +38,14 @@ type Program struct {
 	Platform  string `json:"platform"`
 	Handle    string `json:"handle"`
 	URL       string `json:"url"`
+	IsBBP     bool   `json:"is_bbp"`
 	IsIgnored bool   `json:"is_ignored"`
 	Disabled  bool   `json:"disabled"`
 }
 
 // ListPrograms returns all programs.
 func (d *DB) ListPrograms(ctx context.Context) ([]Program, error) {
-	rows, err := d.sql.QueryContext(ctx, "SELECT id, platform, handle, url, is_ignored, disabled FROM programs ORDER BY platform, handle")
+	rows, err := d.sql.QueryContext(ctx, "SELECT id, platform, handle, url, is_bbp, is_ignored, disabled FROM programs ORDER BY platform, handle")
 	if err != nil {
 		return nil, err
 	}
@@ -53,10 +54,11 @@ func (d *DB) ListPrograms(ctx context.Context) ([]Program, error) {
 	var programs []Program
 	for rows.Next() {
 		var p Program
-		var ignored, disabled int
-		if err := rows.Scan(&p.ID, &p.Platform, &p.Handle, &p.URL, &ignored, &disabled); err != nil {
+		var isBBP, ignored, disabled int
+		if err := rows.Scan(&p.ID, &p.Platform, &p.Handle, &p.URL, &isBBP, &ignored, &disabled); err != nil {
 			return nil, err
 		}
+		p.IsBBP = isBBP == 1
 		p.IsIgnored = ignored == 1
 		p.Disabled = disabled == 1
 		programs = append(programs, p)
@@ -122,7 +124,7 @@ func (d *DB) ListAllProgramsFlat(ctx context.Context, rawMode bool) ([]ProgramLi
 			SELECT p.id, p.platform, p.handle, p.url,
 				COALESCE(SUM(CASE WHEN t.in_scope = 1 THEN 1 ELSE 0 END), 0) AS in_scope_count,
 				COALESCE(SUM(CASE WHEN t.in_scope = 0 THEN 1 ELSE 0 END), 0) AS out_of_scope_count,
-				COALESCE(MAX(t.is_bbp), 0) AS has_bbp
+				p.is_bbp
 			FROM programs p
 			LEFT JOIN targets_raw t ON t.program_id = p.id
 			WHERE p.disabled = 0 AND p.is_ignored = 0
@@ -134,7 +136,7 @@ func (d *DB) ListAllProgramsFlat(ctx context.Context, rawMode bool) ([]ProgramLi
 			SELECT p.id, p.platform, p.handle, p.url,
 				COALESCE(SUM(CASE WHEN COALESCE(a.in_scope, t.in_scope) = 1 THEN 1 ELSE 0 END), 0) AS in_scope_count,
 				COALESCE(SUM(CASE WHEN COALESCE(a.in_scope, t.in_scope) = 0 THEN 1 ELSE 0 END), 0) AS out_of_scope_count,
-				COALESCE(MAX(t.is_bbp), 0) AS has_bbp
+				p.is_bbp
 			FROM programs p
 			LEFT JOIN targets_raw t ON t.program_id = p.id
 			LEFT JOIN targets_ai_enhanced a ON a.target_id = t.id
@@ -263,29 +265,14 @@ func (d *DB) ListProgramsPaginated(ctx context.Context, opts ProgramListOptions)
 		argIdx += 3
 	}
 
-	// Build HAVING clause for program type filter
-	havingClause := ""
 	switch opts.ProgramType {
 	case "bbp":
-		havingClause = " HAVING COALESCE(MAX(t.is_bbp), 0) = 1"
+		where += " AND p.is_bbp = 1"
 	case "vdp":
-		havingClause = " HAVING COALESCE(MAX(t.is_bbp), 0) = 0"
+		where += " AND p.is_bbp = 0"
 	}
 
-	// Count query
-	var countQuery string
-	if havingClause != "" {
-		// Need subquery with join + HAVING to filter by program type
-		countQuery = fmt.Sprintf(`SELECT COUNT(*) FROM (
-			SELECT p.id FROM programs p
-			LEFT JOIN targets_raw t ON t.program_id = p.id
-			%s
-			GROUP BY p.id
-			%s
-		) sub`, where, havingClause)
-	} else {
-		countQuery = fmt.Sprintf("SELECT COUNT(*) FROM programs p %s", where)
-	}
+	countQuery := fmt.Sprintf("SELECT COUNT(*) FROM programs p %s", where)
 	var totalCount int
 	if err := d.sql.QueryRowContext(ctx, countQuery, args...).Scan(&totalCount); err != nil {
 		return nil, fmt.Errorf("counting programs: %w", err)
@@ -326,16 +313,15 @@ func (d *DB) ListProgramsPaginated(ctx context.Context, opts ProgramListOptions)
 		SELECT p.platform, p.handle, p.url,
 			COALESCE(SUM(CASE WHEN COALESCE(a.in_scope, t.in_scope) = 1 THEN 1 ELSE 0 END), 0) AS in_scope_count,
 			COALESCE(SUM(CASE WHEN COALESCE(a.in_scope, t.in_scope) = 0 THEN 1 ELSE 0 END), 0) AS out_of_scope_count,
-			COALESCE(MAX(t.is_bbp), 0) AS has_bbp
+			p.is_bbp
 		FROM programs p
 		LEFT JOIN targets_raw t ON t.program_id = p.id
 		LEFT JOIN targets_ai_enhanced a ON a.target_id = t.id
 		%s
 		GROUP BY p.id, p.platform, p.handle, p.url
-		%s
 		ORDER BY %s %s, LOWER(p.handle) ASC
 		LIMIT $%d OFFSET $%d
-	`, where, havingClause, sortColumn, sortDir, argIdx, argIdx+1)
+	`, where, sortColumn, sortDir, argIdx, argIdx+1)
 
 	args = append(args, opts.PerPage, offset)
 
@@ -370,16 +356,16 @@ func (d *DB) ListProgramsPaginated(ctx context.Context, opts ProgramListOptions)
 
 // GetProgramByPlatformHandle fetches a single active program by platform and handle.
 func (d *DB) GetProgramByPlatformHandle(ctx context.Context, platform, handle string) (*Program, error) {
-	query := `SELECT id, platform, handle, url, is_ignored, disabled
+	query := `SELECT id, platform, handle, url, is_bbp, is_ignored, disabled
 		FROM programs
 		WHERE LOWER(platform) = LOWER($1) AND LOWER(handle) = LOWER($2)
 		AND disabled = 0 AND is_ignored = 0
 		LIMIT 1`
 
 	var p Program
-	var ignored, disabled int
+	var isBBP, ignored, disabled int
 	err := d.sql.QueryRowContext(ctx, query, platform, handle).Scan(
-		&p.ID, &p.Platform, &p.Handle, &p.URL, &ignored, &disabled,
+		&p.ID, &p.Platform, &p.Handle, &p.URL, &isBBP, &ignored, &disabled,
 	)
 	if err == sql.ErrNoRows {
 		return nil, nil
@@ -387,6 +373,7 @@ func (d *DB) GetProgramByPlatformHandle(ctx context.Context, platform, handle st
 	if err != nil {
 		return nil, err
 	}
+	p.IsBBP = isBBP == 1
 	p.IsIgnored = ignored == 1
 	p.Disabled = disabled == 1
 	return &p, nil
@@ -395,15 +382,15 @@ func (d *DB) GetProgramByPlatformHandle(ctx context.Context, platform, handle st
 // GetProgramByPlatformHandleAny fetches a program by platform and handle,
 // including disabled/ignored programs. Returns nil if not found.
 func (d *DB) GetProgramByPlatformHandleAny(ctx context.Context, platform, handle string) (*Program, error) {
-	query := `SELECT id, platform, handle, url, is_ignored, disabled
+	query := `SELECT id, platform, handle, url, is_bbp, is_ignored, disabled
 		FROM programs
 		WHERE LOWER(platform) = LOWER($1) AND LOWER(handle) = LOWER($2)
 		LIMIT 1`
 
 	var p Program
-	var ignored, disabled int
+	var isBBP, ignored, disabled int
 	err := d.sql.QueryRowContext(ctx, query, platform, handle).Scan(
-		&p.ID, &p.Platform, &p.Handle, &p.URL, &ignored, &disabled,
+		&p.ID, &p.Platform, &p.Handle, &p.URL, &isBBP, &ignored, &disabled,
 	)
 	if err == sql.ErrNoRows {
 		return nil, nil
@@ -411,6 +398,7 @@ func (d *DB) GetProgramByPlatformHandleAny(ctx context.Context, platform, handle
 	if err != nil {
 		return nil, err
 	}
+	p.IsBBP = isBBP == 1
 	p.IsIgnored = ignored == 1
 	p.Disabled = disabled == 1
 	return &p, nil
@@ -608,9 +596,9 @@ func (d *DB) GetAssetCountsByCategory(ctx context.Context, bbpFilter string) (ma
 	programFilter := ""
 	switch bbpFilter {
 	case "bbp":
-		programFilter = "AND EXISTS (SELECT 1 FROM targets_raw t2 WHERE t2.program_id = p.id AND t2.is_bbp = 1)"
+		programFilter = "AND p.is_bbp = 1"
 	case "vdp":
-		programFilter = "AND NOT EXISTS (SELECT 1 FROM targets_raw t2 WHERE t2.program_id = p.id AND t2.is_bbp = 1)"
+		programFilter = "AND p.is_bbp = 0"
 	}
 
 	query := fmt.Sprintf(`

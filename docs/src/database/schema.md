@@ -12,6 +12,7 @@ Stores one row per program across all platforms.
 | `platform` | TEXT | Platform name (h1, bc, it, ywh, immunefi) |
 | `handle` | TEXT | Platform-specific program handle |
 | `url` | TEXT | Unique program URL |
+| `is_bbp` | INTEGER | 1 if the program offers bounties |
 | `first_seen_at` | TIMESTAMP | When the program was first polled |
 | `last_seen_at` | TIMESTAMP | Last successful poll |
 | `strict` | INTEGER | Whether scope changes should be treated strictly |
@@ -30,7 +31,7 @@ Raw scope entries as received from the platform.
 | `category` | TEXT | Normalized category |
 | `description` | TEXT | Platform-provided description |
 | `in_scope` | INTEGER | 1 = in scope, 0 = out of scope |
-| `is_bbp` | INTEGER | 1 = bug bounty program |
+| `is_bbp` | INTEGER | 1 if this target is bounty-eligible |
 | `first_seen_at` | TIMESTAMP | When this target was first seen |
 | `last_seen_at` | TIMESTAMP | Last time this target was present |
 

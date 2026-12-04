@@ -219,6 +219,7 @@ func processOneProgram(
 	}
 
 	allItems := buildTargetItems(pd)
+	programIsBBP := isBugBountyProgram(pd)
 
 	// Apply AI normalization if available.
 	processedItems := allItems
@@ -231,7 +232,7 @@ func processOneProgram(
 		return nil, err
 	}
 
-	changes, err := db.UpsertProgramEntries(ctx, pd.Url, p.Name(), handle, entries)
+	changes, err := db.UpsertProgramEntriesWithType(ctx, pd.Url, p.Name(), handle, programIsBBP, entries)
 	if err != nil {
 		if errors.Is(err, storage.ErrAbortingScopeWipe) {
 			log.Warnf("Potential scope wipe detected for program %s. Skipping update.", pd.Url)
@@ -249,6 +250,23 @@ func processOneProgram(
 	}
 
 	return &programResult{programURL: pd.Url, changes: changes}, nil
+}
+
+func isBugBountyProgram(pd scope.ProgramData) bool {
+	if pd.OffersBounties != nil {
+		return *pd.OffersBounties
+	}
+	for _, target := range pd.InScope {
+		if target.IsBBP {
+			return true
+		}
+	}
+	for _, target := range pd.OutOfScope {
+		if target.IsBBP {
+			return true
+		}
+	}
+	return false
 }
 
 // buildTargetItems converts ProgramData scope elements into TargetItems.
