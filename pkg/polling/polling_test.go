@@ -14,13 +14,13 @@ func TestIsBugBountyProgram(t *testing.T) {
 	}{
 		{
 			name: "program-level classification without targets",
-			data: scope.ProgramData{OffersBounties: boolPointer(true)},
+			data: scope.ProgramData{OffersBounties: new(true)},
 			want: true,
 		},
 		{
 			name: "authoritative program classification overrides target",
 			data: scope.ProgramData{
-				OffersBounties: boolPointer(false),
+				OffersBounties: new(false),
 				InScope:        []scope.ScopeElement{{Target: "example.com", IsBBP: true}},
 			},
 			want: false,
@@ -46,8 +46,4 @@ func TestIsBugBountyProgram(t *testing.T) {
 			}
 		})
 	}
-}
-
-func boolPointer(value bool) *bool {
-	return &value
 }
