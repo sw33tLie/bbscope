@@ -119,8 +119,17 @@ func NormalizeConnectionString(connectionString string) string {
 		return connectionString
 	}
 
+	// Do not reinterpret a URL that Go can already parse. In particular, '@'
+	// is valid in a database path or query value; treating the last '@' in the
+	// whole string as the userinfo delimiter would corrupt those URLs.
+	if _, err := url.Parse(connectionString); err == nil {
+		return connectionString
+	}
+
 	rest := connectionString[len(scheme):]
-	// The host part never contains '@', so the last one ends the userinfo.
+	// Invalid URLs with raw reserved characters in the password cannot be
+	// parsed structurally. For these, the final '@' is the only recoverable
+	// userinfo delimiter because an unescaped '@' may also occur in the password.
 	at := strings.LastIndex(rest, "@")
 	if at < 0 {
 		return connectionString

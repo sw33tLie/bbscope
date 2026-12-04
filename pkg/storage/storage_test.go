@@ -60,6 +60,20 @@ func TestNormalizeConnectionString(t *testing.T) {
 			want: "postgres://localhost/bbscope",
 		},
 		{
+			name:     "at sign in query is not userinfo",
+			in:       "postgres://user:password@localhost/bbscope?application_name=ops@example.com",
+			want:     "postgres://user:password@localhost/bbscope?application_name=ops@example.com",
+			wantUser: "user",
+			wantPass: "password",
+		},
+		{
+			name:     "at sign in database path is not userinfo",
+			in:       "postgres://user:password@localhost/archive@2026",
+			want:     "postgres://user:password@localhost/archive@2026",
+			wantUser: "user",
+			wantPass: "password",
+		},
+		{
 			name: "key/value DSN unchanged",
 			in:   "host=localhost user=user password=p#ss dbname=bbscope",
 			want: "host=localhost user=user password=p#ss dbname=bbscope",
