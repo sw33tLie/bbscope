@@ -130,10 +130,15 @@ func runPollWithPollers(cmd *cobra.Command, pollers []platforms.PlatformPoller) 
 
 	bbpOnly, _ := cmd.Flags().GetBool("bbp-only")
 	pvtOnly, _ := cmd.Flags().GetBool("private-only")
+	publicOnly, _ := cmd.Flags().GetBool("public-only")
+	if pvtOnly && publicOnly {
+		return fmt.Errorf("--private-only and --public-only cannot be used together")
+	}
 	opts := platforms.PollOptions{
 		Categories:  categories,
 		BountyOnly:  bbpOnly,
 		PrivateOnly: pvtOnly,
+		PublicOnly:  publicOnly,
 	}
 
 	if !useDB {

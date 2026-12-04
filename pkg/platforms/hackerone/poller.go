@@ -77,18 +77,7 @@ func (p *Poller) ListProgramHandles(ctx context.Context, opts platforms.PollOpti
 			submissionState := gjson.Get(res.BodyString, "data."+strconv.Itoa(i)+".attributes.submission_state").Str
 			offersBounties := gjson.Get(res.BodyString, "data."+strconv.Itoa(i)+".attributes.offers_bounties").Bool()
 
-			// Private programs have state "soft_launched"
-			isPrivate := state == "soft_launched"
-
-			if submissionState != "open" {
-				continue // Skip inactive programs
-			}
-
-			if opts.PrivateOnly && !isPrivate {
-				continue
-			}
-
-			if opts.BountyOnly && !offersBounties {
+			if !includeProgram(state, submissionState, offersBounties, opts) {
 				continue
 			}
 
@@ -102,6 +91,21 @@ func (p *Poller) ListProgramHandles(ctx context.Context, opts platforms.PollOpti
 		}
 	}
 	return handles, nil
+}
+
+func includeProgram(state, submissionState string, offersBounties bool, opts platforms.PollOptions) bool {
+	if submissionState != "open" {
+		return false
+	}
+	isPrivate := state == "soft_launched"
+	isPublic := state == "public_mode"
+	if opts.PrivateOnly && !isPrivate {
+		return false
+	}
+	if opts.PublicOnly && !isPublic {
+		return false
+	}
+	return !opts.BountyOnly || offersBounties
 }
 
 func (p *Poller) FetchProgramScope(ctx context.Context, handle string, opts platforms.PollOptions) (scope.ProgramData, error) {

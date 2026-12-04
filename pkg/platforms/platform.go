@@ -10,6 +10,7 @@ import (
 type PollOptions struct {
 	BountyOnly  bool
 	PrivateOnly bool
+	PublicOnly  bool
 	Categories  string
 }
 

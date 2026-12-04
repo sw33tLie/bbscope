@@ -24,6 +24,32 @@ func TestProgramDataUsesProgramBountyClassification(t *testing.T) {
 	}
 }
 
+func TestIncludeProgramFiltersVisibilityActivityAndBounty(t *testing.T) {
+	tests := []struct {
+		name            string
+		state           string
+		submissionState string
+		offersBounties  bool
+		opts            platforms.PollOptions
+		want            bool
+	}{
+		{name: "public BBP", state: "public_mode", submissionState: "open", offersBounties: true, opts: platforms.PollOptions{PublicOnly: true, BountyOnly: true}, want: true},
+		{name: "public VDP excluded from BBP", state: "public_mode", submissionState: "open", offersBounties: false, opts: platforms.PollOptions{PublicOnly: true, BountyOnly: true}, want: false},
+		{name: "private BBP excluded from public", state: "soft_launched", submissionState: "open", offersBounties: true, opts: platforms.PollOptions{PublicOnly: true, BountyOnly: true}, want: false},
+		{name: "public excluded from private", state: "public_mode", submissionState: "open", offersBounties: true, opts: platforms.PollOptions{PrivateOnly: true}, want: false},
+		{name: "private accepted", state: "soft_launched", submissionState: "open", offersBounties: false, opts: platforms.PollOptions{PrivateOnly: true}, want: true},
+		{name: "paused excluded", state: "public_mode", submissionState: "paused", offersBounties: true, opts: platforms.PollOptions{}, want: false},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			if got := includeProgram(tt.state, tt.submissionState, tt.offersBounties, tt.opts); got != tt.want {
+				t.Fatalf("includeProgram() = %t, want %t", got, tt.want)
+			}
+		})
+	}
+}
+
 func TestProgramDataLeavesClassificationUnknownWithoutListing(t *testing.T) {
 	p := NewPoller("user", "token")
 
