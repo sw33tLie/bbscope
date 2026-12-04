@@ -111,6 +111,7 @@ func (p *Poller) FetchProgramScope(ctx context.Context, handle string, opts plat
 		// Ensure map is built at least once
 		if _, err := p.ListProgramHandles(ctx, opts); err == nil {
 			id = p.urlToID[handle]
+			pData.Url = p.handleToURL[handle]
 		}
 	}
 	if id == "" {
@@ -137,20 +138,16 @@ func (p *Poller) FetchProgramScope(ctx context.Context, handle string, opts plat
 		return p.FetchProgramScope(ctx, handle, opts)
 	}
 
-	// First pass: collect targets and determine if program is BBP.
-	// A program is BBP if at least one in-scope target has a tier other than "No Bounty".
-	type target struct {
-		endpoint    string
-		category    string
-		description string
-		inScope     bool
-	}
-	var targets []target
-	isBBP := false
+	return parseProgramScope(pData.Url, res.BodyString, opts), nil
+}
+
+func parseProgramScope(programURL, body string, opts platforms.PollOptions) scope.ProgramData {
+	pData := scope.ProgramData{Url: programURL}
+	offersBounties := false
 
 	allowedCategories := getCategoryIDs(opts.Categories)
 
-	contentArray := gjson.Get(res.BodyString, "domains.content")
+	contentArray := gjson.Get(body, "domains.content")
 	contentArray.ForEach(func(key, value gjson.Result) bool {
 		endpoint := value.Get("endpoint").String()
 		categoryID := value.Get("type.id").Int()
@@ -160,44 +157,34 @@ func (p *Poller) FetchProgramScope(ctx context.Context, handle string, opts plat
 		description := value.Get("description").Str
 
 		if tierID != 5 { // Not out-of-scope
+			isPaidTarget := tierID > 1 && tierID < 5 && !strings.EqualFold(strings.TrimSpace(tierValue), "No Bounty")
+			if isPaidTarget {
+				offersBounties = true
+			}
+			if opts.BountyOnly && !isPaidTarget {
+				return true
+			}
 			if allowedCategories == nil || isInArray(int(categoryID), allowedCategories) {
-				targets = append(targets, target{
-					endpoint:    endpoint,
-					category:    categoryValue,
-					description: strings.ReplaceAll(description, "\n", "  "),
-					inScope:     true,
+				pData.InScope = append(pData.InScope, scope.ScopeElement{
+					Target:      endpoint,
+					Category:    categoryValue,
+					Description: strings.ReplaceAll(description, "\n", "  "),
+					IsBBP:       isPaidTarget,
 				})
-				if tierValue != "No Bounty" {
-					isBBP = true
-				}
 			}
 		} else {
-			targets = append(targets, target{
-				endpoint:    endpoint,
-				category:    categoryValue,
-				description: strings.ReplaceAll(description, "\n", "  "),
-				inScope:     false,
+			pData.OutOfScope = append(pData.OutOfScope, scope.ScopeElement{
+				Target:      endpoint,
+				Category:    categoryValue,
+				Description: strings.ReplaceAll(description, "\n", "  "),
+				IsBBP:       false,
 			})
 		}
 		return true
 	})
 
-	// Second pass: build ScopeElements with IsBBP set
-	for _, t := range targets {
-		elem := scope.ScopeElement{
-			Target:      t.endpoint,
-			Description: t.description,
-			Category:    t.category,
-			IsBBP:       isBBP,
-		}
-		if t.inScope {
-			pData.InScope = append(pData.InScope, elem)
-		} else {
-			pData.OutOfScope = append(pData.OutOfScope, elem)
-		}
-	}
-
-	return pData, nil
+	pData.OffersBounties = &offersBounties
+	return pData
 }
 
 // Unified categories to the type IDs used in domains.content[].type.id.

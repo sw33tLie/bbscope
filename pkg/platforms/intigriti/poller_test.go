@@ -3,6 +3,8 @@ package intigriti
 import (
 	"sort"
 	"testing"
+
+	"github.com/sw33tLie/bbscope/v2/pkg/platforms"
 )
 
 func TestGetCategoryIDs(t *testing.T) {
@@ -49,5 +51,79 @@ func TestGetCategoryIDs(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+const mixedBountyScope = `{
+	"domains":{"content":[
+		{"endpoint":"*.free.example","type":{"id":7,"value":"Wildcard"},"tier":{"id":1,"value":"No Bounty"},"description":"free"},
+		{"endpoint":"com.paid.app","type":{"id":2,"value":"Android"},"tier":{"id":2,"value":"Tier 1"},"description":"paid\napp"},
+		{"endpoint":"https://paid.example","type":{"id":1,"value":"URL"},"tier":{"id":3,"value":"Tier 2"},"description":"paid web"},
+		{"endpoint":"legacy.example","type":{"id":1,"value":"URL"},"tier":{"id":5,"value":"Out of Scope"},"description":"excluded"}
+	]}
+}`
+
+func TestParseProgramScopePreservesPerTargetBountyEligibility(t *testing.T) {
+	got := parseProgramScope("https://example.test/program", mixedBountyScope, platforms.PollOptions{})
+
+	if got.OffersBounties == nil || !*got.OffersBounties {
+		t.Fatal("expected mixed-tier program to offer bounties")
+	}
+	if len(got.InScope) != 3 {
+		t.Fatalf("got %d in-scope targets, want 3", len(got.InScope))
+	}
+	if got.InScope[0].IsBBP {
+		t.Fatal("No Bounty target must not be marked bounty-eligible")
+	}
+	if !got.InScope[1].IsBBP || !got.InScope[2].IsBBP {
+		t.Fatal("paid targets must be marked bounty-eligible")
+	}
+	if got.InScope[1].Description != "paid  app" {
+		t.Fatalf("unexpected normalized description: %q", got.InScope[1].Description)
+	}
+	if len(got.OutOfScope) != 1 || got.OutOfScope[0].IsBBP {
+		t.Fatalf("unexpected out-of-scope targets: %#v", got.OutOfScope)
+	}
+}
+
+func TestParseProgramScopeBountyOnlyExcludesNoBountyTargets(t *testing.T) {
+	got := parseProgramScope("https://example.test/program", mixedBountyScope, platforms.PollOptions{BountyOnly: true})
+
+	if len(got.InScope) != 2 {
+		t.Fatalf("got %d bounty targets, want 2: %#v", len(got.InScope), got.InScope)
+	}
+	for _, target := range got.InScope {
+		if !target.IsBBP {
+			t.Fatalf("bounty-only result contains non-bounty target: %#v", target)
+		}
+	}
+	if len(got.OutOfScope) != 1 {
+		t.Fatalf("bounty-only mode must retain exclusions, got %#v", got.OutOfScope)
+	}
+}
+
+func TestParseProgramScopeCategoryFilterDoesNotChangeProgramClassification(t *testing.T) {
+	got := parseProgramScope("https://example.test/program", mixedBountyScope, platforms.PollOptions{Categories: "wildcard"})
+
+	if len(got.InScope) != 1 || got.InScope[0].Target != "*.free.example" {
+		t.Fatalf("unexpected filtered targets: %#v", got.InScope)
+	}
+	if got.InScope[0].IsBBP {
+		t.Fatal("filtered No Bounty target must remain non-bounty")
+	}
+	if got.OffersBounties == nil || !*got.OffersBounties {
+		t.Fatal("category filtering must not reclassify the overall program")
+	}
+}
+
+func TestParseProgramScopeClassifiesNoBountyProgram(t *testing.T) {
+	body := `{"domains":{"content":[{"endpoint":"free.example","type":{"id":1,"value":"URL"},"tier":{"id":1,"value":"No Bounty"}}]}}`
+	got := parseProgramScope("https://example.test/free", body, platforms.PollOptions{})
+
+	if got.OffersBounties == nil || *got.OffersBounties {
+		t.Fatal("expected no-bounty program classification")
+	}
+	if len(got.InScope) != 1 || got.InScope[0].IsBBP {
+		t.Fatalf("unexpected target classification: %#v", got.InScope)
 	}
 }
