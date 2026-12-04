@@ -63,16 +63,13 @@ func (p *Poller) ListProgramHandles(ctx context.Context, opts platforms.PollOpti
 
 		records := gjson.Get(body, "records").Array()
 		for _, record := range records {
-			// Only keep Open (3) and Suspended (4) programs.
-			// Suspended programs are temporarily paused (near budget limit) but still active.
 			statusID := record.Get("status.id").Int()
-			if statusID != 3 && statusID != 4 {
-				continue
-			}
-
 			id := record.Get("id").String()
 			maxBounty := record.Get("maxBounty.value").Int()
 			confidentialityLevel := record.Get("confidentialityLevel.id").Int()
+			if !includeProgram(statusID, confidentialityLevel, maxBounty, opts) {
+				continue
+			}
 			programPathParts := strings.Split(record.Get("webLinks.detail").String(), "=")
 			if len(programPathParts) < 2 {
 				continue
@@ -86,14 +83,9 @@ func (p *Poller) ListProgramHandles(ctx context.Context, opts platforms.PollOpti
 				handle = parts[len(parts)-2] + "/" + parts[len(parts)-1]
 			}
 
-			// Filtering logic from GetAllProgramsScope
-			if (opts.PrivateOnly && confidentialityLevel != 4) || !opts.PrivateOnly {
-				if (opts.BountyOnly && maxBounty != 0) || !opts.BountyOnly {
-					p.urlToID[handle] = id
-					p.handleToURL[handle] = url
-					handles = append(handles, handle)
-				}
-			}
+			p.urlToID[handle] = id
+			p.handleToURL[handle] = url
+			handles = append(handles, handle)
 		}
 
 		offset += len(records)
@@ -102,6 +94,21 @@ func (p *Poller) ListProgramHandles(ctx context.Context, opts platforms.PollOpti
 		}
 	}
 	return handles, nil
+}
+
+func includeProgram(statusID, confidentialityLevel, maxBounty int64, opts platforms.PollOptions) bool {
+	// 3 = Open, 4 = Suspended. Suspended programs remain included by default
+	// for compatibility, but --active-only restricts the result to Open.
+	if statusID != 3 && statusID != 4 {
+		return false
+	}
+	if opts.ActiveOnly && statusID != 3 {
+		return false
+	}
+	if opts.PrivateOnly && confidentialityLevel == 4 {
+		return false
+	}
+	return !opts.BountyOnly || maxBounty != 0
 }
 
 func (p *Poller) FetchProgramScope(ctx context.Context, handle string, opts platforms.PollOptions) (scope.ProgramData, error) {

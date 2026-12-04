@@ -11,6 +11,7 @@ type PollOptions struct {
 	BountyOnly  bool
 	PrivateOnly bool
 	PublicOnly  bool
+	ActiveOnly  bool
 	Categories  string
 }
 

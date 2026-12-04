@@ -127,3 +127,32 @@ func TestParseProgramScopeClassifiesNoBountyProgram(t *testing.T) {
 		t.Fatalf("unexpected target classification: %#v", got.InScope)
 	}
 }
+
+func TestIncludeProgramActiveOnly(t *testing.T) {
+	tests := []struct {
+		name                 string
+		statusID             int64
+		confidentialityLevel int64
+		maxBounty            int64
+		opts                 platforms.PollOptions
+		want                 bool
+	}{
+		{name: "open included by default", statusID: 3, confidentialityLevel: 4, want: true},
+		{name: "suspended included by default", statusID: 4, confidentialityLevel: 4, want: true},
+		{name: "suspended excluded when active only", statusID: 4, confidentialityLevel: 4, opts: platforms.PollOptions{ActiveOnly: true}, want: false},
+		{name: "open included when active only", statusID: 3, confidentialityLevel: 4, opts: platforms.PollOptions{ActiveOnly: true}, want: true},
+		{name: "closed excluded", statusID: 5, confidentialityLevel: 4, want: false},
+		{name: "public excluded from private", statusID: 3, confidentialityLevel: 4, opts: platforms.PollOptions{PrivateOnly: true}, want: false},
+		{name: "private included", statusID: 3, confidentialityLevel: 3, opts: platforms.PollOptions{PrivateOnly: true}, want: true},
+		{name: "VDP excluded from bounty only", statusID: 3, confidentialityLevel: 4, opts: platforms.PollOptions{BountyOnly: true}, want: false},
+		{name: "BBP included in bounty only", statusID: 3, confidentialityLevel: 4, maxBounty: 1000, opts: platforms.PollOptions{BountyOnly: true}, want: true},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			if got := includeProgram(tt.statusID, tt.confidentialityLevel, tt.maxBounty, tt.opts); got != tt.want {
+				t.Fatalf("includeProgram() = %t, want %t", got, tt.want)
+			}
+		})
+	}
+}

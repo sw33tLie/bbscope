@@ -119,6 +119,7 @@ func init() {
 	pollCmd.PersistentFlags().StringP("delimiter", "d", " ", "Delimiter character to use for txt output format")
 	pollCmd.PersistentFlags().BoolP("bbp-only", "b", false, "Only fetch programs offering monetary rewards")
 	pollCmd.PersistentFlags().BoolP("private-only", "p", false, "Only fetch data from private programs")
+	pollCmd.PersistentFlags().Bool("active-only", false, "Exclude paused or suspended programs where the platform exposes activity status")
 	pollCmd.PersistentFlags().Bool("ai", false, "Enable LLM-assisted normalization (requires ai.api_key or OPENAI_API_KEY)")
 }
 
@@ -134,11 +135,13 @@ func runPollWithPollers(cmd *cobra.Command, pollers []platforms.PlatformPoller) 
 	if pvtOnly && publicOnly {
 		return fmt.Errorf("--private-only and --public-only cannot be used together")
 	}
+	activeOnly, _ := cmd.Flags().GetBool("active-only")
 	opts := platforms.PollOptions{
 		Categories:  categories,
 		BountyOnly:  bbpOnly,
 		PrivateOnly: pvtOnly,
 		PublicOnly:  publicOnly,
+		ActiveOnly:  activeOnly,
 	}
 
 	if !useDB {
