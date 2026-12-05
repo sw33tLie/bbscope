@@ -7,7 +7,6 @@ import (
 	"strings"
 	"time"
 
-	"github.com/sw33tLie/bbscope/v2/internal/utils"
 	"github.com/sw33tLie/bbscope/v2/pkg/platforms"
 	"github.com/sw33tLie/bbscope/v2/pkg/scope"
 	"github.com/sw33tLie/bbscope/v2/pkg/whttp"
@@ -135,17 +134,33 @@ func (p *Poller) FetchProgramScope(ctx context.Context, handle string, opts plat
 		return pData, err
 	}
 
-	if res.StatusCode == 401 {
-		utils.Log.Fatal("Invalid auth token")
+	retry, responseErr := scopeResponseDisposition(handle, res.StatusCode, res.BodyString)
+	if responseErr != nil {
+		return pData, responseErr
 	}
-
-	if strings.Contains(res.BodyString, "Request blocked") {
-		utils.Log.Info("Rate limited. Retrying...")
-		time.Sleep(2 * time.Second)
-		return p.FetchProgramScope(ctx, handle, opts)
+	if retry {
+		select {
+		case <-ctx.Done():
+			return pData, ctx.Err()
+		case <-time.After(2 * time.Second):
+			return p.FetchProgramScope(ctx, handle, opts)
+		}
 	}
 
 	return parseProgramScope(pData.Url, res.BodyString, opts), nil
+}
+
+func scopeResponseDisposition(handle string, statusCode int, body string) (retry bool, err error) {
+	if statusCode == 401 {
+		return false, fmt.Errorf("invalid Intigriti auth token")
+	}
+	if strings.Contains(body, "Request blocked") {
+		return true, nil
+	}
+	if statusCode != 200 {
+		return false, fmt.Errorf("fetching Intigriti scope for %s failed with status %d", handle, statusCode)
+	}
+	return false, nil
 }
 
 func parseProgramScope(programURL, body string, opts platforms.PollOptions) scope.ProgramData {

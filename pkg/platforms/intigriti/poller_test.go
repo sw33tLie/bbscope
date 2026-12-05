@@ -2,10 +2,45 @@ package intigriti
 
 import (
 	"sort"
+	"strings"
 	"testing"
 
 	"github.com/sw33tLie/bbscope/v2/pkg/platforms"
 )
+
+func TestScopeResponseDisposition(t *testing.T) {
+	tests := []struct {
+		name       string
+		statusCode int
+		body       string
+		wantRetry  bool
+		wantError  string
+	}{
+		{name: "success", statusCode: 200},
+		{name: "blocked response is retried", statusCode: 403, body: "Request blocked", wantRetry: true},
+		{name: "invalid token", statusCode: 401, wantError: "invalid Intigriti auth token"},
+		{name: "forbidden program", statusCode: 403, wantError: "program/example failed with status 403"},
+		{name: "server error", statusCode: 500, wantError: "program/example failed with status 500"},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			retry, err := scopeResponseDisposition("program/example", tt.statusCode, tt.body)
+			if retry != tt.wantRetry {
+				t.Fatalf("retry = %t, want %t", retry, tt.wantRetry)
+			}
+			if tt.wantError == "" {
+				if err != nil {
+					t.Fatalf("unexpected error: %v", err)
+				}
+				return
+			}
+			if err == nil || !strings.Contains(err.Error(), tt.wantError) {
+				t.Fatalf("error = %v, want text %q", err, tt.wantError)
+			}
+		})
+	}
+}
 
 func TestGetCategoryIDs(t *testing.T) {
 	tests := []struct {

@@ -154,25 +154,29 @@ func processProgramsConcurrently(
 	for range concurrency {
 		wg.Go(func() {
 			for h := range handleChan {
-				changes, err := processOneProgram(ctx, p, h, opts, db, ignoredPrograms, isFirstRun, normalizer, log)
+				program, err := processOneProgram(ctx, p, h, opts, db, ignoredPrograms, isFirstRun, normalizer, log)
+				if program != nil && program.programURL != "" {
+					mu.Lock()
+					polledProgramURLs = append(polledProgramURLs, program.programURL)
+					mu.Unlock()
+				}
 				if err != nil {
 					mu.Lock()
 					allErrors = append(allErrors, err)
 					mu.Unlock()
 					continue
 				}
-				if changes == nil {
+				if program == nil {
 					// Program was skipped (ignored).
 					continue
 				}
 
 				mu.Lock()
-				polledProgramURLs = append(polledProgramURLs, changes.programURL)
-				allChanges = append(allChanges, changes.changes...)
+				allChanges = append(allChanges, program.changes...)
 				mu.Unlock()
 
 				if onDone != nil {
-					onDone(changes.programURL, changes.changes, isFirstRun)
+					onDone(program.programURL, program.changes, isFirstRun)
 				}
 			}
 		})
@@ -210,6 +214,11 @@ func processOneProgram(
 	pd, err := p.FetchProgramScope(ctx, handle, opts)
 	if err != nil {
 		log.Warnf("Failed to fetch scope for %s: %v", handle, err)
+		if pd.Url != "" {
+			// The listing still confirms that this program exists. Preserve it in
+			// platform synchronization even though its scope could not be updated.
+			return &programResult{programURL: pd.Url}, err
+		}
 		return nil, err
 	}
 
@@ -229,7 +238,7 @@ func processOneProgram(
 
 	entries, err := storage.BuildEntries(pd.Url, p.Name(), handle, processedItems)
 	if err != nil {
-		return nil, err
+		return &programResult{programURL: pd.Url}, err
 	}
 
 	changes, err := db.UpsertProgramEntriesWithType(ctx, pd.Url, p.Name(), handle, programIsBBP, entries)
@@ -240,7 +249,7 @@ func processOneProgram(
 			return &programResult{programURL: pd.Url}, nil
 		}
 		log.Warnf("Database error for program %s: %v", pd.Url, err)
-		return nil, err
+		return &programResult{programURL: pd.Url}, err
 	}
 
 	if !isFirstRun {
